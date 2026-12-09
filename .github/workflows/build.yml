@@ -1,0 +1,39 @@
+name: build-windows-exe
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt pytest pyinstaller
+      - name: Run tests
+        run: python -m pytest -q
+      - name: Build exe
+        run: python -m PyInstaller --onefile --noconsole --clean --name BatteryBuddy run.py
+      - name: Smoke test the exe (simulated drain, nothing is sent)
+        shell: pwsh
+        run: |
+          $p = Start-Process .\dist\BatteryBuddy.exe -ArgumentList '--simulate','60,29,9' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "exe exited with $($p.ExitCode)" }
+          $log = Get-Content "$env:LOCALAPPDATA\BatteryBuddy\agent.log" -Raw
+          if ($log -notmatch 'sent final alert') { throw "expected alerts were not logged:`n$log" }
+      - name: Collect files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist\BatteryBuddy | Out-Null
+          Move-Item dist\BatteryBuddy.exe dist\BatteryBuddy\
+          Copy-Item install.ps1, uninstall.ps1, config.example.ini dist\BatteryBuddy\
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BatteryBuddy
+          path: dist/BatteryBuddy
